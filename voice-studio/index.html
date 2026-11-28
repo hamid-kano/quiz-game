@@ -25,10 +25,20 @@
   summary{cursor:pointer;font-weight:700;font-size:1.05rem;list-style:none}
   summary::before{content:"▾ ";color:var(--accent)}
   details:not([open]) summary::before{content:"◂ "}
-  #drop{display:block;cursor:pointer;border:2px dashed var(--line);border-radius:var(--r);padding:28px 16px;text-align:center;transition:.2s;background:var(--panel)}
+  #drop{display:block;border:2px dashed var(--line);border-radius:var(--r);padding:28px 16px;text-align:center;transition:.2s;background:var(--panel)}
   #drop.over{border-color:var(--accent);background:var(--panel2)}
   #drop b{display:block;font-size:1.15rem;margin-bottom:4px}
   #drop small{color:var(--muted)}
+  .row.center{justify-content:center}
+  .chk.center{justify-content:center;margin-top:10px}
+  .btn.rec{background:#3a1d1d;border-color:var(--danger);color:#ffd9d6}
+  .btn.rec.on{background:var(--danger);color:#fff;animation:pulse 1.2s infinite}
+  @keyframes pulse{50%{box-shadow:0 0 0 8px #e5534b33}}
+  #recTime{font-size:2.2rem;font-weight:800;direction:ltr;font-variant-numeric:tabular-nums;margin:4px 0}
+  .lvl{height:10px;background:var(--panel2);border-radius:6px;overflow:hidden;margin:0 auto 12px;max-width:340px;direction:ltr}
+  #recLvl{height:100%;width:0;background:linear-gradient(90deg,var(--accent2),var(--accent) 75%,var(--danger));transition:width .05s}
+  body.recording #srcBtns, body.recording #recOpt{display:none}
+  body.recording #recPanel{display:block!important}
   .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--line);background:var(--panel2);color:var(--fg);
        border-radius:10px;padding:10px 16px;font:inherit;font-weight:700;cursor:pointer;min-height:44px}
   .btn:hover{border-color:var(--accent)}
@@ -38,10 +48,11 @@
   .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
   .grow{flex:1}
   select{font:inherit;background:var(--panel2);color:var(--fg);border:1px solid var(--line);border-radius:10px;padding:10px;min-height:44px;max-width:100%}
-  .app{display:none}
+  body:not(.loaded) .app{display:none}
   body.loaded .app{display:block}
   body.loaded #drop{padding:12px}
   body.loaded #drop .big{display:none}
+  body.loaded #recOpt{display:none}
   .player canvas{width:100%;display:block;border-radius:10px;background:var(--panel2);direction:ltr}
   #wave{height:110px;cursor:pointer}
   #spec{height:70px;margin-top:8px}
@@ -91,12 +102,25 @@
     </div>
   </header>
 
-  <label id="drop" class="card">
-    <div class="big"><b>🎙️ ارفع تسجيلك الصوتي</b><small>mp3 · m4a · wav · ogg — أو فيديو mp4 وبيتطلّع الصوت منه</small><br><br></div>
-    <span class="btn primary">اختر ملف</span>
+  <div id="drop" class="card">
+    <div class="big"><b>🎙️ سجّل صوتك أو ارفع ملف</b><small>mp3 · m4a · wav · ogg — أو فيديو mp4 وبيتطلّع الصوت منه</small><br><br></div>
+    <div class="row center" id="srcBtns">
+      <button class="btn rec" id="recBtn">⏺ سجّل الآن</button>
+      <label class="btn primary">📁 اختر ملف<input type="file" id="file" accept="audio/*,video/*,.m4a,.mp3,.wav,.ogg,.aac,.mp4"></label>
+    </div>
+    <div id="recPanel" style="display:none">
+      <div id="recHint" class="tip">اسكت ثانيتين بالبداية، بعدين احكي إعلانك.</div>
+      <div id="recTime">0:00</div>
+      <div class="lvl"><div id="recLvl"></div></div>
+      <div class="row center">
+        <button class="btn rec on" id="recStop">⏹ إنهاء التسجيل</button>
+        <button class="btn ghost" id="recCancel">إلغاء</button>
+      </div>
+    </div>
+    <label class="chk center" id="recOpt"><input type="checkbox" id="recClean"> استخدم تنظيف الموبايل التلقائي للصوت</label>
     <div id="fname" style="margin-top:8px;color:var(--muted)"></div>
-    <input type="file" id="file" accept="audio/*,video/*,.m4a,.mp3,.wav,.ogg,.aac,.mp4" hidden>
-  </label>
+    <button class="btn ghost sm" id="rawDl" style="display:none;margin-top:6px">⬇ حفظ التسجيل الأصلي</button>
+  </div>
 
   <div class="app grid">
     <div class="sticky">

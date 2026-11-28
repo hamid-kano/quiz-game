@@ -461,6 +461,72 @@
     setBusy(false);
   }
 
+
+  // ---------- التسجيل من المايك ----------
+  let rec = null; // { stream, mr, chunks, t0, raf, an, srcNode, cancelled }
+  function pickMime() {
+    const c = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm', 'audio/ogg;codecs=opus'];
+    for (const m of c) if (window.MediaRecorder && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m)) return m;
+    return '';
+  }
+  async function startRec() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder)
+      return alert('متصفحك ما بيدعم التسجيل. جرّب كروم أو سفاري حديث، أو سجّل بتطبيق المسجّل وارفع الملف.');
+    ensureCtx(); pause();
+    const clean = $('#recClean').checked;
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: {
+        echoCancellation: clean, noiseSuppression: clean, autoGainControl: clean, channelCount: 1 } });
+    } catch (e) {
+      return alert(e.name === 'NotAllowedError'
+        ? 'لازم تسمح للموقع يستخدم المايك. اضغط على أيقونة القفل جنب الرابط واسمح بالمايكروفون.'
+        : 'ما قدرت أفتح المايك.\n' + e.message);
+    }
+    const mime = pickMime();
+    const mr = new MediaRecorder(stream, Object.assign({ audioBitsPerSecond: 192000 }, mime ? { mimeType: mime } : {}));
+    const an = ctx.createAnalyser(); an.fftSize = 1024;
+    const srcNode = ctx.createMediaStreamSource(stream); srcNode.connect(an);
+    rec = { stream, mr, chunks: [], t0: performance.now(), an, srcNode, cancelled: false };
+    mr.ondataavailable = e => { if (e.data && e.data.size) rec.chunks.push(e.data); };
+    mr.onstop = onRecStop;
+    mr.start(250);
+    document.body.classList.add('recording');
+    const buf = new Float32Array(an.fftSize);
+    (function meter() {
+      if (!rec) return;
+      an.getFloatTimeDomainData(buf);
+      let p = 0; for (const v of buf) p = Math.max(p, Math.abs(v));
+      const db = 20 * Math.log10(p + 1e-6);
+      $('#recLvl').style.width = Math.max(0, Math.min(100, (db + 60) / 60 * 100)) + '%';
+      $('#recHint').textContent = p > 0.97 ? '⚠ الصوت عالي كتير — بعّد الموبايل شوي عن تمك'
+        : (performance.now() - rec.t0 > 4000 && db < -45 ? 'ما عم يوصل صوت كافي — قرّب شوي' : 'اسكت ثانيتين بالبداية، بعدين احكي إعلانك.');
+      $('#recTime').textContent = fmt((performance.now() - rec.t0) / 1000);
+      rec.raf = requestAnimationFrame(meter);
+    })();
+  }
+  function stopRec(cancel) {
+    if (!rec) return;
+    rec.cancelled = !!cancel;
+    try { rec.mr.stop(); } catch (e) { onRecStop(); }
+  }
+  let lastRaw = null;
+  async function onRecStop() {
+    const r = rec; if (!r) return; rec = null;
+    cancelAnimationFrame(r.raf);
+    r.stream.getTracks().forEach(t => t.stop());
+    try { r.srcNode.disconnect(); } catch (e) {}
+    document.body.classList.remove('recording');
+    if (r.cancelled || !r.chunks.length) return;
+    const type = r.mr.mimeType || r.chunks[0].type || 'audio/webm';
+    const ext = /mp4|aac/.test(type) ? 'm4a' : /ogg/.test(type) ? 'ogg' : 'webm';
+    const d = new Date(), stamp = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') + '_' + String(d.getHours()).padStart(2, '0') + String(d.getMinutes()).padStart(2, '0');
+    const file = new File(r.chunks, 'تسجيل_' + stamp + '.' + ext, { type });
+    lastRaw = file;
+    $('#rawDl').style.display = '';
+    await loadVoice(file);
+  }
+
   // ---------- التصدير ----------
   async function renderMix(stereo) {
     await computePre();
@@ -559,6 +625,10 @@
     $('#videoFile').onchange = e => { loadVideo(e.target.files[0]); e.target.value = ''; };
     $('#rmMusic').onclick = () => { pause(); music = null; updateMixUI(); buildBed(); };
     $('#rmVideo').onclick = () => { pause(); if (video) URL.revokeObjectURL(video.url); video = null; $('#vid').removeAttribute('src'); updateMixUI(); buildBed(); };
+    $('#recBtn').onclick = startRec;
+    $('#recStop').onclick = () => stopRec(false);
+    $('#recCancel').onclick = () => stopRec(true);
+    $('#rawDl').onclick = () => { if (lastRaw) download(lastRaw, lastRaw.name); };
     const drop = $('#drop');
     ['dragover', 'dragenter'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
     ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
