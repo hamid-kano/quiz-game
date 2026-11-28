@@ -32,12 +32,12 @@
 
   const PRESETS = {
     'محسّن طبيعي':      { nr: 50, gate: -80, hp: 80,  deess: 35, pitch: 0,    warmth: 1,  mud: -2, presence: 2, air: 2,   lp: 20000, compThr: -20, compRatio: 3,   reverb: 0,  room: 1 },
-    'إذاعي فخم':        { nr: 55, gate: -60, hp: 70,  deess: 45, pitch: -1,   warmth: 4,  mud: -3, presence: 3, air: 3,   lp: 20000, compThr: -24, compRatio: 4,   reverb: 0,  room: 1 },
-    'عميق سينمائي':     { nr: 55, gate: -60, hp: 60,  deess: 45, pitch: -2.5, warmth: 6,  mud: -4, presence: 2, air: 2,   lp: 20000, compThr: -24, compRatio: 4,   reverb: 12, room: 2.2 },
+    'إذاعي فخم':        { nr: 55, gate: -60, hp: 70,  deess: 45, formant: -3, pitch: -1,   warmth: 4,  mud: -3, presence: 3, air: 3,   lp: 20000, compThr: -24, compRatio: 4,   reverb: 0,  room: 1 },
+    'عميق سينمائي':     { nr: 55, gate: -60, hp: 60,  deess: 45, formant: -9, pitch: -2.5, warmth: 6,  mud: -4, presence: 2, air: 2,   lp: 20000, compThr: -24, compRatio: 4,   reverb: 12, room: 2.2 },
     'إعلاني حماسي':     { nr: 55, gate: -58, hp: 100, deess: 50, pitch: 0,    warmth: 2,  mud: -3, presence: 5, air: 4,   lp: 20000, compThr: -26, compRatio: 5,   reverb: 5,  room: 0.8 },
     'دافئ (بودكاست)':   { nr: 45, gate: -80, hp: 80,  deess: 30, pitch: 0,    warmth: 3,  mud: -2, presence: 1, air: 0,   lp: 20000, compThr: -20, compRatio: 2.5, reverb: 0,  room: 1 },
     'واضح للموبايل':    { nr: 55, gate: -60, hp: 120, deess: 45, pitch: 0,    warmth: -1, mud: -3, presence: 4, air: 2,   lp: 20000, compThr: -22, compRatio: 3.5, reverb: 0,  room: 1 },
-    'قاعة فخمة':        { nr: 55, gate: -60, hp: 70,  deess: 40, pitch: -1,   warmth: 4,  mud: -3, presence: 2, air: 3,   lp: 20000, compThr: -22, compRatio: 3.5, reverb: 25, room: 3 },
+    'قاعة فخمة':        { nr: 55, gate: -60, hp: 70,  deess: 40, formant: -3, pitch: -1,   warmth: 4,  mud: -3, presence: 2, air: 3,   lp: 20000, compThr: -22, compRatio: 3.5, reverb: 25, room: 3 },
     'راديو قديم':       { nr: 50, gate: -80, hp: 350, deess: 20, pitch: 0,    warmth: -6, mud: 2,  presence: 7, air: -10, lp: 3800,  compThr: -28, compRatio: 6,   reverb: 0,  room: 1 },
     'بدون تأثيرات':     { nr: 0,  gate: -80, hp: 20,  deess: 0,  pitch: 0,    warmth: 0,  mud: 0,  presence: 0, air: 0,   lp: 20000, compThr: 0,   compRatio: 1,   reverb: 0,  room: 1 },
   };
@@ -57,6 +57,31 @@
     { k: 'gateRange', label: 'عمق تسكير الصمت', min: -40, max: -6, step: 1, unit: 'dB', stage: 'pre', tip: 'قديش بيوطّي الصمت. ‎-15 أطبع من ‎-40.' },
     { k: 'ceil', label: 'سقف الذروة', min: -3, max: -0.5, step: 0.1, unit: 'dBTP', stage: 'live', tip: 'المنصات بتنصح بـ ‎-1. خليه ‎-1.5 إذا رح ينضغط الملف بعدين (MP3/AAC).' },
   ]});
+
+  // ---------- تغيير الشخصية ----------
+  const CHAR_DEF = { formant: 0, tremble: 0, fx: 'none' };
+  const pitchItem = SCHEMA.flatMap(s => s.items).find(i => i.k === 'pitch');
+  SCHEMA.forEach(s => { s.items = s.items.filter(i => i.k !== 'pitch'); });
+  pitchItem.tip = 'بيغيّر طبقة الصوت وبيحافظ على رنين الصوت الطبيعي. -1 إلى -2 لصوت أفخم.';
+  SCHEMA.unshift({ g: '🎭 تغيير الشخصية', persona: true, items: [
+    pitchItem,
+    { k: 'formant', label: 'الرنين / حجم الصوت (Formant)', min: -30, max: 60, step: 1, unit: '%', stage: 'pre', tip: 'هاد يلي بيخلّي الصوت يبين لشخص تاني. بالسالب = جسم أكبر (رجل ضخم)، بالموجب = أصغر (امرأة، طفل). التغيير الطبيعي ±5–20%.' },
+    { k: 'tremble', label: 'رعشة (كبر بالعمر)', min: 0, max: 100, step: 1, unit: '%', stage: 'pre', tip: 'تذبذب خفيف بالصوت متل صوت رجل كبير بالعمر. 30–50% كفاية.' },
+  ]});
+  const PERSONAS = {
+    'طبيعي':            { pitch: 0,  formant: 0,   tremble: 0,  fx: 'none' },
+    'رجل أفخم':         { pitch: -2, formant: -6,  tremble: 0,  fx: 'none' },
+    'عملاق / وحش':      { pitch: -7, formant: -20, tremble: 0,  fx: 'none' },
+    'شاب':              { pitch: 1.5, formant: 5,  tremble: 0,  fx: 'none' },
+    'رجل كبير بالعمر':  { pitch: -1, formant: -4,  tremble: 45, fx: 'none' },
+    'تقريب لصوت امرأة': { pitch: 5,  formant: 16,  tremble: 0,  fx: 'none' },
+    'امرأة ← رجل':      { pitch: -5, formant: -14, tremble: 0,  fx: 'none' },
+    'طفل':              { pitch: 7,  formant: 24,  tremble: 0,  fx: 'none' },
+    'كرتون':            { pitch: 8,  formant: 50,  tremble: 0,  fx: 'none' },
+    'روبوت':            { pitch: 0,  formant: 0,   tremble: 0,  fx: 'robot' },
+    'همس':              { pitch: 0,  formant: 0,   tremble: 0,  fx: 'whisper' },
+  };
+  const FX = { none: 'بدون', phone: '📞 هاتف', megaphone: '📢 ميغافون', radio: '📻 راديو قديم', underwater: '🌊 تحت الماء', echo: '🏔 صدى (Echo)', robot: '🤖 روبوت', whisper: '🤫 همس' };
 
   // ---------- إعدادات الدمج (موسيقى + فيديو) ----------
   const MIX = [
@@ -79,7 +104,7 @@
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
   };
 
-  let P = Object.assign({}, ADV_DEF, PRESETS['إذاعي فخم'], store.get(LS_LAST, {}));
+  let P = Object.assign({}, ADV_DEF, CHAR_DEF, PRESETS['إذاعي فخم'], store.get(LS_LAST, {}));
   let M = Object.assign({}, MIX_DEF, store.get(LS_MIX, {}), { voiceAt: 0 });
   let target = store.get('vs_target', '-14');
   let exportStereo = true;
@@ -171,7 +196,7 @@
   }
 
   // ---------- المعالجة المسبقة للصوت ----------
-  function preSig() { return PRE_KEYS.map(k => P[k]).join('|') + '|' + tempo + '|' + srcVer; }
+  function preSig() { return PRE_KEYS.map(k => P[k]).join('|') + '|' + P.fx + '|' + tempo + '|' + srcVer; }
   function setBusy(on, msg) {
     busy += on ? 1 : -1; if (busy < 0) busy = 0;
     if (on && msg) $('#status').textContent = msg;
@@ -182,12 +207,14 @@
   async function computePre() {
     if (!orig) return;
     const sig = preSig(); if (sig === preKey && pre) return;
-    setBusy(true, 'جارٍ تنظيف الصوت…'); await tick();
+    setBusy(true, (P.pitch || P.formant || P.fx !== 'none') ? 'جارٍ تغيير الصوت…' : 'جارٍ تنظيف الصوت…'); await tick();
     let x = orig.getChannelData(0);
     x = DSP.denoise(x, sr, P.nr / 100);
     x = DSP.gate(x, sr, P.gate, P.gateRange);
     x = DSP.deess(x, sr, P.deess / 100, P.deessFreq);
-    x = DSP.pitchShift(x, sr, P.pitch);
+    x = DSP.voiceTransform(x, sr, P.pitch, P.formant, P.fx);
+    x = DSP.tremble(x, sr, P.tremble);
+    x = DSP.applyFx(x, sr, P.fx);
     x = DSP.timeStretch(x, sr, 1 / tempo);
     const b = ensureCtx().createBuffer(1, x.length, sr); b.copyToChannel(x, 0);
     pre = b; preKey = sig;
@@ -394,6 +421,8 @@
     if (it.k === 'hp' && v <= 20) return 'مطفأ';
     if (it.k === 'videoVol' && v <= -40) return 'مكتوم';
     if (it.k === 'duck' && v <= 0) return 'مطفأ';
+    if ((it.k === 'formant' || it.k === 'tremble') && v === 0) return 'طبيعي';
+    if (it.k === 'formant' && v > 0) return '<bdi>+' + v + '</bdi> %';
     return '<bdi>' + (it.k === 'pitch' && v > 0 ? '+' : '') + v + '</bdi> ' + it.unit;
   }
   function ctlRow(it, obj, onChange) {
@@ -414,17 +443,36 @@
       const d = document.createElement('details'); d.className = 'card'; d.open = !sec.adv;
       d.innerHTML = '<summary>' + sec.g + '</summary>';
       sec.items.forEach(it => d.appendChild(ctlRow(it, () => P, it2 => {
-        store.set(LS_LAST, P); $('#preset').value = '';
+        store.set(LS_LAST, P); $('#preset').value = ''; if (sec.persona) syncControls();
         if (it2.stage === 'pre') schedulePre();
         else { if (nodes) applyParams(ctx, nodes, P, false); scheduleMeasure(); }
       })));
       host.appendChild(d);
     });
+    const pd = host.querySelector('details');
+    const chips = document.createElement('div'); chips.className = 'chips';
+    chips.innerHTML = Object.keys(PERSONAS).map(k => `<button class="chip" data-persona="${k}">${k}</button>`).join('');
+    const fxRow = document.createElement('div'); fxRow.className = 'ctl';
+    fxRow.innerHTML = `<div class="ctl-h"><label for="fxSel">مؤثر خاص</label></div><select id="fxSel" style="width:100%">${Object.entries(FX).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
+      <div class="tip">للإعلانات: «هاتف» أو «راديو» لمشهد قصير أو مكالمة، و«ميغافون» لإعلان عروض حماسي.</div>`;
+    const note = document.createElement('div'); note.className = 'tip'; note.style.margin = '4px 0 8px';
+    note.textContent = 'اختر شخصية جاهزة وعدّل عليها. التغيير الخفيف بيطلع طبيعي أكثر، والتغيير الكبير بيبين كمؤثر.';
+    pd.querySelector('summary').after(note, chips);
+    pd.appendChild(fxRow);
+    chips.querySelectorAll('[data-persona]').forEach(b => b.onclick = () => {
+      Object.assign(P, PERSONAS[b.dataset.persona]); store.set(LS_LAST, P); syncControls(); schedulePre();
+    });
+    $('#fxSel').onchange = e => { P.fx = e.target.value; store.set(LS_LAST, P); syncControls(); schedulePre(); };
     const mh = $('#mixCtl');
     MIX.forEach(it => mh.appendChild(ctlRow(it, () => M, () => { store.set(LS_MIX, M); scheduleBed(); if (it.k === 'voiceAt' || it.k === 'intro' || it.k === 'outro') drawWave(); })));
     syncControls();
   }
   function syncControls() {
+    if ($('#fxSel')) $('#fxSel').value = P.fx || 'none';
+    document.querySelectorAll('[data-persona]').forEach(b => {
+      const q = PERSONAS[b.dataset.persona];
+      b.classList.toggle('on', q.pitch === P.pitch && q.formant === P.formant && q.tremble === P.tremble && q.fx === P.fx);
+    });
     ALL.forEach(it => { $('#c_' + it.k).value = P[it.k]; $('#o_' + it.k).innerHTML = fmtVal(it, P[it.k]); });
     MIX.forEach(it => { $('#c_' + it.k).value = M[it.k]; $('#o_' + it.k).innerHTML = fmtVal(it, M[it.k]); });
   }
@@ -815,7 +863,7 @@
     initEditing();
     $('#preset').onchange = e => {
       const v = e.target.value; if (!v) return;
-      const p = v.startsWith('p:') ? Object.assign({}, ADV_DEF, PRESETS[v.slice(2)]) : store.get(LS_T, {})[v.slice(2)];
+      const p = v.startsWith('p:') ? Object.assign({}, ADV_DEF, { formant: PRESETS[v.slice(2)].formant || 0 }, PRESETS[v.slice(2)]) : Object.assign({}, CHAR_DEF, store.get(LS_T, {})[v.slice(2)]);
       if (p) applyAll(p);
       e.target.value = v;
     };

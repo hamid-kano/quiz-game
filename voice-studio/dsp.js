@@ -144,6 +144,10 @@
       const s = 2 * Math.sqrt(A) * alpha;
       b0 = A * ((A + 1) + (A - 1) * cs + s); b1 = -2 * A * ((A - 1) + (A + 1) * cs); b2 = A * ((A + 1) + (A - 1) * cs - s);
       a0 = (A + 1) - (A - 1) * cs + s; a1 = 2 * ((A - 1) - (A + 1) * cs); a2 = (A + 1) - (A - 1) * cs - s;
+    } else if (type === 'lowpass') {
+      b0 = (1 - cs) / 2; b1 = 1 - cs; b2 = (1 - cs) / 2; a0 = 1 + alpha; a1 = -2 * cs; a2 = 1 - alpha;
+    } else if (type === 'peaking') {
+      b0 = 1 + alpha * A; b1 = -2 * cs; b2 = 1 - alpha * A; a0 = 1 + alpha / A; a1 = -2 * cs; a2 = 1 - alpha / A;
     } else throw new Error('type');
     return [b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0];
   }
@@ -229,6 +233,127 @@
     return out;
   }
 
+
+
+  // ---------- تغيير الشخصية: الرنين (Formants) + روبوت/همس عبر STFT ----------
+  // factor > 1 = رنين أعلى (أصغر حجماً: امرأة/طفل)، < 1 = أكبر حجماً
+  function spectralVoice(x, sr, factor, fx) {
+    const robot = fx === 'robot', whisper = fx === 'whisper';
+    if (Math.abs(factor - 1) < 0.005 && !robot && !whisper) return x;
+    const N = sr > 32000 ? 2048 : 1024, H = N / 4, bins = N / 2 + 1;
+    const w = hann(N), fft = makeFFT(N);
+    const L = Math.max(12, Math.round(sr * 0.0011)); // حد الـ cepstrum: أقل من دور أعلى طبقة صوت
+    const pad = N, src = new Float32Array(x.length + 2 * pad); src.set(x, pad);
+    const frames = Math.floor((src.length - N) / H) + 1;
+    const out = new Float64Array(src.length);
+    const re = new Float64Array(N), im = new Float64Array(N), cr = new Float64Array(N), ci = new Float64Array(N);
+    const mag = new Float64Array(bins), env = new Float64Array(bins);
+    let seed = 987654; const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+    for (let f = 0; f < frames; f++) {
+      const o = f * H;
+      for (let i = 0; i < N; i++) { re[i] = src[o + i] * w[i]; im[i] = 0; }
+      fft(re, im, false);
+      for (let k = 0; k < bins; k++) mag[k] = Math.hypot(re[k], im[k]);
+      let gain = null;
+      if (Math.abs(factor - 1) >= 0.005) {
+        // غلاف الطيف بالـ cepstrum
+        for (let k = 0; k < bins; k++) { cr[k] = Math.log(mag[k] + 1e-9); ci[k] = 0; }
+        for (let k = 1; k < N / 2; k++) { cr[N - k] = cr[k]; ci[N - k] = 0; }
+        fft(cr, ci, true);
+        for (let i = L; i <= N - L; i++) { cr[i] = 0; ci[i] = 0; }
+        for (let i = 0; i < N; i++) ci[i] = 0;
+        fft(cr, ci, false);
+        for (let k = 0; k < bins; k++) env[k] = cr[k];
+        gain = new Float64Array(bins);
+        for (let k = 0; k < bins; k++) {
+          const p = k / factor, j = Math.floor(p), t = p - j;
+          const e = j + 1 < bins ? env[j] * (1 - t) + env[j + 1] * t : env[bins - 1] - 3 * (p - bins + 1) / bins;
+          gain[k] = Math.max(0.03, Math.min(30, Math.exp(e - env[k])));
+        }
+      }
+      for (let k = 0; k < bins; k++) {
+        const g = gain ? gain[k] : 1;
+        if (robot) { re[k] = mag[k] * g; im[k] = 0; }
+        else if (whisper) { const ph = rnd() * 2 * Math.PI, m = mag[k] * g; re[k] = m * Math.cos(ph); im[k] = m * Math.sin(ph); }
+        else { re[k] *= g; im[k] *= g; }
+      }
+      for (let k = 1; k < N / 2; k++) { re[N - k] = re[k]; im[N - k] = -im[k]; }
+      im[0] = 0; im[N / 2] = 0;
+      fft(re, im, true);
+      for (let i = 0; i < N; i++) out[o + i] += re[i] * w[i];
+    }
+    const y = new Float32Array(x.length);
+    for (let i = 0; i < x.length; i++) y[i] = out[pad + i] / 1.5;
+    return y;
+  }
+  // تغيير الطبقة مع الحفاظ على الرنين (طبيعي) + تحكم مستقل بالرنين
+  function voiceTransform(x, sr, semis, formantPct, fx) {
+    const r = Math.pow(2, (semis || 0) / 12);
+    let y = semis ? pitchShift(x, sr, semis) : x;
+    const f = (1 + (formantPct || 0) / 100) / r;  // تعويض انزياح الرنين الناتج عن الطبقة
+    const z = spectralVoice(y, sr, f, fx);
+    if (fx === 'robot' || fx === 'whisper') { // الحفاظ على نفس الارتفاع
+      const g = Math.pow(10, (lufs(x, sr) - lufs(z, sr)) / 20);
+      if (isFinite(g)) for (let i = 0; i < z.length; i++) z[i] *= g;
+    }
+    return z;
+  }
+  // رعشة (كبر بالعمر): تذبذب خفيف بالطبقة والارتفاع
+  function tremble(x, sr, amount) {
+    if (!amount) return x;
+    const a = amount / 100, depth = a * 0.0011 * sr, base = depth + 2, rate = 5.5;
+    const y = new Float32Array(x.length);
+    for (let n = 0; n < x.length; n++) {
+      const ph = 2 * Math.PI * rate * n / sr + 0.6 * Math.sin(2 * Math.PI * 0.37 * n / sr);
+      const d = base + depth * Math.sin(ph), p = n - d, j = Math.floor(p), t = p - j;
+      const v = j >= 0 && j + 1 < x.length ? x[j] * (1 - t) + x[j + 1] * t : 0;
+      y[n] = v * (1 - 0.07 * a * (1 + Math.sin(ph + 1)));
+    }
+    return y;
+  }
+  // مؤثرات خاصة
+  function drive(y, amt) {
+    let p = 0; for (let i = 0; i < y.length; i++) p = Math.max(p, Math.abs(y[i]));
+    if (!p) return y;
+    const tk = Math.tanh(amt);
+    for (let i = 0; i < y.length; i++) y[i] = Math.tanh(amt * y[i] / p) / tk * p;
+    return y;
+  }
+  function vibratoDelay(x, sr, ms, depthMs, rate) {
+    const y = new Float32Array(x.length), base = ms / 1000 * sr, dep = depthMs / 1000 * sr;
+    for (let n = 0; n < x.length; n++) {
+      const p = n - (base + dep * Math.sin(2 * Math.PI * rate * n / sr)), j = Math.floor(p), t = p - j;
+      y[n] = j >= 0 && j + 1 < x.length ? x[j] * (1 - t) + x[j + 1] * t : 0;
+    }
+    return y;
+  }
+  function applyFx(x, sr, fx) {
+    const B = (y, t, f, q, g) => biquad(y, biquadCoefs(t, Math.min(f, sr / 2 - 100), sr, q || 0.707, g));
+    let y;
+    switch (fx) {
+      case 'phone':
+        y = B(B(B(B(x, 'highpass', 320), 'highpass', 320), 'lowpass', 3400), 'lowpass', 3400);
+        y = B(y, 'peaking', 1800, 1, 4); return drive(y, 2.2);
+      case 'megaphone':
+        y = B(B(B(B(x, 'highpass', 650), 'highpass', 650), 'lowpass', 4500), 'lowpass', 4500);
+        y = B(y, 'peaking', 2200, 1.2, 9); return drive(y, 5);
+      case 'radio':
+        y = B(B(B(x, 'highpass', 450), 'lowpass', 2900), 'lowpass', 2900);
+        y = B(y, 'peaking', 1400, 0.8, 5); y = drive(y, 3);
+        { let s = 4242; for (let i = 0; i < y.length; i++) { s = (s * 1103515245 + 12345) & 0x7fffffff; y[i] += (s / 0x7fffffff - 0.5) * 0.004; } }
+        return y;
+      case 'underwater':
+        y = B(B(x, 'lowpass', 550, 0.9), 'lowpass', 550, 0.9);
+        y = vibratoDelay(y, sr, 6, 2.5, 0.8);
+        return y.map((v, i) => v * 0.8 + x[i] * 0.0);
+      case 'echo': {
+        const D = Math.round(0.28 * sr), d = new Float32Array(x.length); y = new Float32Array(x.length);
+        for (let i = 0; i < x.length; i++) { d[i] = (i >= D ? x[i - D] + 0.38 * d[i - D] : 0); y[i] = x[i] + 0.42 * d[i]; }
+        return y;
+      }
+      default: return x;
+    }
+  }
 
   // ---------- أدوات القص والتحرير ----------
   function timeStretch(x, sr, factor) { // factor = نسبة الطول الجديد (أقل من 1 = أسرع)
@@ -432,6 +557,6 @@
   }
   function toInt16(x) { const y = new Int16Array(x.length); for (let i = 0; i < x.length; i++) { const s = Math.max(-1, Math.min(1, x[i])); y[i] = s < 0 ? s * 0x8000 : s * 0x7fff; } return y; }
 
-  const DSP = { denoise, gate, deess, pitchShift, timeStretch, cutRange, keepRange, trimSilence, shortenPauses, lufs, lufsCh, peakDb, limit, limitCh, duckCurve, makeImpulse, encodeWav, toInt16, biquad, biquadCoefs };
+  const DSP = { voiceTransform, tremble, applyFx, denoise, gate, deess, pitchShift, timeStretch, cutRange, keepRange, trimSilence, shortenPauses, lufs, lufsCh, peakDb, limit, limitCh, duckCurve, makeImpulse, encodeWav, toInt16, biquad, biquadCoefs };
   if (typeof module !== 'undefined' && module.exports) module.exports = DSP; else root.DSP = DSP;
 })(typeof self !== 'undefined' ? self : this);

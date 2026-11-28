@@ -44,6 +44,9 @@
   .btn:hover{border-color:var(--accent)}
   .btn:disabled{opacity:.4;cursor:default}
   .nudge span{color:var(--muted);font-size:.9rem}
+  .chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 4px}
+  .chip{font:inherit;font-size:.9rem;padding:7px 12px;border-radius:999px;border:1px solid var(--line);background:var(--panel2);color:var(--fg);cursor:pointer}
+  .chip.on{border-color:var(--accent);color:var(--accent);background:#f5a5241a}
   .btn.primary{background:var(--accent);color:#1a1300;border-color:var(--accent)}
   .btn.ghost{background:transparent}
   label.btn input{display:none}
@@ -256,6 +259,7 @@
       <li><b>الترتيب الصحيح:</b> نظّف أولاً (ضجة + قص الواطي) ← بعدين الخامة (EQ) ← بعدين الضغط ← وآخر شي الصدى.</li>
       <li><b>قارن دايماً</b> بزر «الأصلي / بعد المعالجة»: الأداة بتخلّي المستويين متساويين، فإذا الأصلي أحلى يعني بالغت.</li>
       <li><b>إزالة الضجة:</b> ابدأ من 40–60%. إذا صار الصوت “معدني” أو “تحت الماي” نزّلها.</li>
+      <li><b>تغيير الشخصية:</b> الطبقة لحالها بتعطي صوت “مسرّع أو مبطّأ”. الصوت بيبين لشخص تاني لما تغيّر <b>الرنين</b> مع الطبقة بنفس الاتجاه (امرأة: طبقة +4 إلى +6 ورنين +12 إلى +18%).</li>
       <li><b>العمق:</b> طبقة -1 أو -2 مع فخامة +3 إلى +5 بتعطي صوت إذاعي. أكثر من هيك بيبين مصطنع.</li>
       <li><b>الصدى للإعلانات:</b> قليل جداً أو بدون. الصوت القريب والجاف بيبيع أكثر.</li>
       <li><b>المستوى:</b> ‎-14 LUFS لإنستغرام وتيك توك ويوتيوب وفيسبوك. لو رح تحط موسيقى بالمونتاج، خلّي الموسيقى أوطى من الصوت بـ 15–20 dB.</li>
@@ -272,9 +276,9 @@
   <span id="miniTime">0:00</span>
 </div>
 <div id="status"></div>
-<script src="lame.min.js?v=20261129d"></script>
-<script src="ffmpeg/ffmpeg.js?v=20261129d"></script>
-<script src="dsp.js?v=20261129d"></script>
-<script src="app.js?v=20261129d"></script>
+<script src="lame.min.js?v=20261129e"></script>
+<script src="ffmpeg/ffmpeg.js?v=20261129e"></script>
+<script src="dsp.js?v=20261129e"></script>
+<script src="app.js?v=20261129e"></script>
 </body>
 </html>
