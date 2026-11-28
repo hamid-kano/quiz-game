@@ -78,6 +78,7 @@
   let vsrc = null, bsrc = null, playing = false, startedAt = 0, offset = 0, mode = 'pro';
   let normDb = 0, origNormDb = 0, lastLufs = null, origLufs = null;
   let busy = 0;
+  let loopOn = store.get('vs_loop', true);
 
   function ensureCtx() {
     if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
@@ -275,7 +276,17 @@
   }
   function pause() { if (!playing) return; offset = position(); stopSrc(); playing = false; uiPlay(); }
   function restart() { play(position()); }
-  function uiPlay() { $('#play').textContent = playing ? '⏸ إيقاف مؤقت' : '▶ تشغيل'; }
+  function uiPlay() {
+    $('#play').textContent = playing ? '⏸ إيقاف مؤقت' : '▶ تشغيل';
+    $('#miniPlay').textContent = playing ? '⏸' : '▶';
+  }
+  function uiLoop() { document.querySelectorAll('.loopBtn').forEach(b => b.classList.toggle('on', loopOn)); }
+  function setMode(m) {
+    mode = m;
+    document.querySelectorAll('[name=ab]').forEach(r => { r.checked = r.value === m; });
+    $('#miniAB').textContent = m === 'pro' ? 'بعد المعالجة' : 'الأصلي';
+    drawWave(); if (playing) restart();
+  }
   function seek(t) {
     if (playing) play(t); else { offset = t; if (video) $('#vid').currentTime = t; }
   }
@@ -306,11 +317,15 @@
     const cv = $('#wave');
     if (orig && cv._img) {
       const tl = timeline();
-      if (playing && position() >= tl.total) { stopSrc(); playing = false; offset = 0; uiPlay(); }
+      if (playing && position() >= tl.total) {
+        if (loopOn) play(0);
+        else { stopSrc(); playing = false; offset = 0; uiPlay(); }
+      }
       const pos = position();
       const g = cv.getContext('2d'); g.putImageData(cv._img, 0, 0);
       g.fillStyle = css('--fg'); g.fillRect(pos / tl.total * cv.width - 1, 0, 2 * (window.devicePixelRatio || 1), cv.height);
       $('#time').textContent = fmt(pos) + ' / ' + fmt(tl.total);
+      $('#miniTime').textContent = fmt(pos) + ' / ' + fmt(tl.total);
       if (video && playing) { const v = $('#vid'); if (Math.abs(v.currentTime - pos) > 0.25) v.currentTime = pos; }
     }
     requestAnimationFrame(loop);
@@ -648,7 +663,18 @@
     drop.addEventListener('drop', e => loadVoice(e.dataTransfer.files[0]));
     $('#play').onclick = () => { ensureCtx(); playing ? pause() : play(); };
     $('#stop').onclick = () => { pause(); seek(0); };
-    document.querySelectorAll('[name=ab]').forEach(r => r.onchange = () => { mode = r.value; drawWave(); if (playing) restart(); });
+    document.querySelectorAll('[name=ab]').forEach(r => r.onchange = () => setMode(r.value));
+    $('#miniAB').onclick = () => setMode(mode === 'pro' ? 'orig' : 'pro');
+    $('#miniPlay').onclick = () => { ensureCtx(); playing ? pause() : play(); };
+    document.querySelectorAll('.loopBtn').forEach(b => b.onclick = () => { loopOn = !loopOn; store.set('vs_loop', loopOn); uiLoop(); });
+    uiLoop();
+    // شريط التحكم السفلي: يظهر لما المشغّل الأساسي يطلع من الشاشة
+    if ('IntersectionObserver' in window) {
+      new IntersectionObserver(([e]) => {
+        const show = !e.isIntersecting && document.body.classList.contains('loaded');
+        $('#mini').classList.toggle('show', show); document.body.classList.toggle('mini-on', show);
+      }).observe($('#play'));
+    }
     $('#wave').onclick = e => {
       if (!orig) return;
       const rect = e.target.getBoundingClientRect();
