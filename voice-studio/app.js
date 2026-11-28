@@ -470,19 +470,32 @@
     return '';
   }
   async function startRec() {
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder)
-      return alert('متصفحك ما بيدعم التسجيل. جرّب كروم أو سفاري حديث، أو سجّل بتطبيق المسجّل وارفع الملف.');
+    if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
+      const msg = 'هالمتصفح ما بيسمح بالتسجيل. إذا فاتح الرابط من داخل تطبيق (تيليغرام، واتساب…) افتحه بكروم أو سفاري، أو سجّل بتطبيق المسجّل وارفع الملف.';
+      $('#recWarn').textContent = msg; return alert(msg);
+    }
+    if (rec || $('#recBtn').disabled) return;
     ensureCtx(); pause();
     const clean = $('#recClean').checked;
+    const btn = $('#recBtn'), label = btn.textContent;
+    btn.disabled = true; btn.textContent = '⏳ جارٍ فتح المايك…';
+    const slow = setTimeout(() => {
+      btn.textContent = '⏳ اسمح بالمايك من نافذة المتصفح…';
+      $('#recWarn').innerHTML = 'إذا ما ظهرتلك نافذة تسأل عن المايك، يمكن فاتح الرابط من داخل تطبيق (تيليغرام، واتساب…). افتحه بمتصفح كروم أو سفاري.';
+    }, 4000);
     let stream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: {
         echoCancellation: clean, noiseSuppression: clean, autoGainControl: clean, channelCount: 1 } });
     } catch (e) {
-      return alert(e.name === 'NotAllowedError'
-        ? 'لازم تسمح للموقع يستخدم المايك. اضغط على أيقونة القفل جنب الرابط واسمح بالمايكروفون.'
-        : 'ما قدرت أفتح المايك.\n' + e.message);
+      clearTimeout(slow); btn.disabled = false; btn.textContent = label;
+      const msg = e.name === 'NotAllowedError' || e.name === 'SecurityError'
+        ? 'المتصفح منع المايك. اضغط على أيقونة القفل جنب الرابط واسمح بالمايكروفون، أو افتح الرابط بكروم/سفاري.'
+        : e.name === 'NotFoundError' ? 'ما لقيت مايكروفون على الجهاز.' : 'ما قدرت أفتح المايك: ' + e.message;
+      $('#recWarn').textContent = msg; alert(msg);
+      return;
     }
+    clearTimeout(slow); btn.disabled = false; btn.textContent = label; $('#recWarn').textContent = '';
     const mime = pickMime();
     const mr = new MediaRecorder(stream, Object.assign({ audioBitsPerSecond: 192000 }, mime ? { mimeType: mime } : {}));
     const an = ctx.createAnalyser(); an.fftSize = 1024;
