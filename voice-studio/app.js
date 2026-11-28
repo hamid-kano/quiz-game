@@ -43,6 +43,21 @@
   };
   const TARGETS = { '-14': 'سوشيال ميديا (‎-14 LUFS)', '-16': 'بودكاست / آبل (‎-16)', '-19': 'هادئ (‎-19)', '-23': 'تلفزيون EBU (‎-23)' };
 
+  // ---------- الإعدادات المتقدمة ----------
+  const ADV_DEF = { warmFreq: 120, mudFreq: 300, presFreq: 3500, sat: 0, compAttack: 8, compRelease: 150, compKnee: 6, deessFreq: 5000, gateRange: -25, ceil: -1.5 };
+  SCHEMA.push({ g: '⚙️ إعدادات متقدمة', adv: true, items: [
+    { k: 'warmFreq', label: 'تردد الفخامة', min: 60, max: 250, step: 5, unit: 'Hz', stage: 'live', tip: 'للصوت الرجالي 90–130، للنسائي 160–220.' },
+    { k: 'mudFreq', label: 'تردد الكتمة', min: 150, max: 600, step: 10, unit: 'Hz', stage: 'live', tip: 'حرّكه وإنت رافع «تنظيف الكتمة» للأعلى، ووين بتسمع الصوت أسوأ، هاد مكان الكتمة. بعدين رجّع القيمة للسالب.' },
+    { k: 'presFreq', label: 'تردد الوضوح', min: 2000, max: 6000, step: 100, unit: 'Hz', stage: 'live', tip: '3000–4000 لأغلب الأصوات. أعلى = حدّة أكثر.' },
+    { k: 'sat', label: 'دفء تناظري (Saturation)', min: 0, max: 100, step: 1, unit: '%', stage: 'live', tip: 'بيضيف توافقيات ناعمة متل أجهزة الاستوديو القديمة. 10–25% كفاية.' },
+    { k: 'compAttack', label: 'سرعة دخول الضغط (Attack)', min: 1, max: 50, step: 1, unit: 'ms', stage: 'live', tip: 'أبطأ (15–30) = الكلام أوضح وأقوى ببدايته. أسرع = أنعم وأكثر تساوي.' },
+    { k: 'compRelease', label: 'سرعة خروج الضغط (Release)', min: 50, max: 600, step: 10, unit: 'ms', stage: 'live', tip: '100–200 طبيعي للكلام.' },
+    { k: 'compKnee', label: 'نعومة الضغط (Knee)', min: 0, max: 20, step: 1, unit: 'dB', stage: 'live', tip: 'أعلى = ضغط تدريجي وأطبع.' },
+    { k: 'deessFreq', label: 'تردد مزيل الصفير', min: 3000, max: 9000, step: 100, unit: 'Hz', stage: 'pre', tip: 'للرجال 4500–6000، للنساء 6000–8000.' },
+    { k: 'gateRange', label: 'عمق تسكير الصمت', min: -40, max: -6, step: 1, unit: 'dB', stage: 'pre', tip: 'قديش بيوطّي الصمت. ‎-15 أطبع من ‎-40.' },
+    { k: 'ceil', label: 'سقف الذروة', min: -3, max: -0.5, step: 0.1, unit: 'dBTP', stage: 'live', tip: 'المنصات بتنصح بـ ‎-1. خليه ‎-1.5 إذا رح ينضغط الملف بعدين (MP3/AAC).' },
+  ]});
+
   // ---------- إعدادات الدمج (موسيقى + فيديو) ----------
   const MIX = [
     { k: 'musicVol', label: 'مستوى الموسيقى بين الكلام', min: -30, max: 0, step: 1, unit: 'dB', show: 'music', tip: 'نسبةً لصوتك. ‎-12 مناسب لأغلب الإعلانات.' },
@@ -64,7 +79,7 @@
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
   };
 
-  let P = Object.assign({}, PRESETS['إذاعي فخم'], store.get(LS_LAST, {}));
+  let P = Object.assign({}, ADV_DEF, PRESETS['إذاعي فخم'], store.get(LS_LAST, {}));
   let M = Object.assign({}, MIX_DEF, store.get(LS_MIX, {}), { voiceAt: 0 });
   let target = store.get('vs_target', '-14');
   let exportStereo = true;
@@ -78,6 +93,7 @@
   let vsrc = null, bsrc = null, playing = false, startedAt = 0, offset = 0, mode = 'pro';
   let normDb = 0, origNormDb = 0, lastLufs = null, origLufs = null;
   let busy = 0;
+  let hist = [], future = [], firstOrig = null, tempo = 1, srcVer = 0, sel = null, selPlay = null;
   let loopOn = store.get('vs_loop', true);
 
   function ensureCtx() {
@@ -101,8 +117,10 @@
     n.dry = c.createGain(); n.wet = c.createGain(); n.conv = c.createConvolver(); n.conv.normalize = false;
     n.sum = c.createGain();
     n.input.connect(n.hp).connect(n.warm).connect(n.mud).connect(n.pres).connect(n.air).connect(n.lp).connect(n.comp).connect(n.makeup);
-    n.makeup.connect(n.dry).connect(n.sum);
-    n.makeup.connect(n.conv).connect(n.wet).connect(n.sum);
+    n.sat = c.createWaveShaper(); n.sat.oversample = '4x';
+    n.makeup.connect(n.sat);
+    n.sat.connect(n.dry).connect(n.sum);
+    n.sat.connect(n.conv).connect(n.wet).connect(n.sum);
     n.out = n.sum;
     if (withOut) {
       n.norm = c.createGain();
@@ -123,11 +141,21 @@
     if (c === ctx) return irBuf;
     const b = c.createBuffer(1, irBuf.length, c.sampleRate); b.copyToChannel(irBuf.getChannelData(0), 0); return b;
   }
+  function satCurve(amount) {
+    if (!amount) return null;
+    const m = amount / 100, k = 1 + m * 5, n = 2048, c = new Float32Array(n), tk = Math.tanh(k);
+    for (let i = 0; i < n; i++) { const x = i / (n - 1) * 2 - 1; c[i] = (1 - m) * x + m * Math.tanh(k * x) / tk; }
+    return c;
+  }
   function applyParams(c, n, p, force) {
     n.hp.frequency.value = p.hp;
     n.warm.gain.value = p.warmth; n.mud.gain.value = p.mud; n.pres.gain.value = p.presence; n.air.gain.value = p.air;
     n.lp.frequency.value = Math.min(p.lp, c.sampleRate / 2 - 100);
     n.comp.threshold.value = p.compThr; n.comp.ratio.value = p.compRatio;
+    n.warm.frequency.value = p.warmFreq; n.mud.frequency.value = p.mudFreq; n.pres.frequency.value = p.presFreq;
+    n.comp.attack.value = p.compAttack / 1000; n.comp.release.value = p.compRelease / 1000; n.comp.knee.value = p.compKnee;
+    if (n._sat !== p.sat) { n.sat.curve = satCurve(p.sat); n._sat = p.sat; }
+    if (n.lim) n.lim.threshold.value = p.ceil - 0.5;
     n.makeup.gain.value = Math.pow(10, (-p.compThr * (1 - 1 / p.compRatio) * 0.35) / 20);
     const wet = p.reverb / 100;
     n.dry.gain.value = 1 - wet * 0.5; n.wet.gain.value = wet * 1.6;
@@ -143,7 +171,7 @@
   }
 
   // ---------- المعالجة المسبقة للصوت ----------
-  function preSig() { return PRE_KEYS.map(k => P[k]).join('|'); }
+  function preSig() { return PRE_KEYS.map(k => P[k]).join('|') + '|' + tempo + '|' + srcVer; }
   function setBusy(on, msg) {
     busy += on ? 1 : -1; if (busy < 0) busy = 0;
     if (on && msg) $('#status').textContent = msg;
@@ -157,9 +185,10 @@
     setBusy(true, 'جارٍ تنظيف الصوت…'); await tick();
     let x = orig.getChannelData(0);
     x = DSP.denoise(x, sr, P.nr / 100);
-    x = DSP.gate(x, sr, P.gate, -25);
-    x = DSP.deess(x, sr, P.deess / 100);
+    x = DSP.gate(x, sr, P.gate, P.gateRange);
+    x = DSP.deess(x, sr, P.deess / 100, P.deessFreq);
     x = DSP.pitchShift(x, sr, P.pitch);
+    x = DSP.timeStretch(x, sr, 1 / tempo);
     const b = ensureCtx().createBuffer(1, x.length, sr); b.copyToChannel(x, 0);
     pre = b; preKey = sig;
     setBusy(false);
@@ -254,8 +283,9 @@
     vsrc = bsrc = null;
     const v = $('#vid'); if (video && !v.paused) v.pause();
   }
-  function play(at) {
+  function play(at, keepSel) {
     const vb = voiceBuffer(); if (!vb) return;
+    if (!keepSel) selPlay = null;
     setupLive(); stopSrc();
     const tl = timeline();
     if (at != null) offset = at;
@@ -275,7 +305,7 @@
     startedAt = now; playing = true; uiPlay();
   }
   function pause() { if (!playing) return; offset = position(); stopSrc(); playing = false; uiPlay(); }
-  function restart() { play(position()); }
+  function restart() { play(position(), true); }
   function uiPlay() {
     $('#play').textContent = playing ? '⏸ إيقاف مؤقت' : '▶ تشغيل';
     $('#miniPlay').textContent = playing ? '⏸' : '▶';
@@ -317,12 +347,18 @@
     const cv = $('#wave');
     if (orig && cv._img) {
       const tl = timeline();
-      if (playing && position() >= tl.total) {
-        if (loopOn) play(0);
-        else { stopSrc(); playing = false; offset = 0; uiPlay(); }
+      const end = selPlay ? selPlay.b : tl.total;
+      if (playing && position() >= end) {
+        if (loopOn) play(selPlay ? selPlay.a : 0, true);
+        else { stopSrc(); playing = false; offset = selPlay ? selPlay.a : 0; uiPlay(); }
       }
       const pos = position();
       const g = cv.getContext('2d'); g.putImageData(cv._img, 0, 0);
+      if (sel) {
+        const x0 = sel.a / tl.total * cv.width, x1 = sel.b / tl.total * cv.width;
+        g.fillStyle = 'rgba(63,182,168,.28)'; g.fillRect(x0, 0, x1 - x0, cv.height);
+        g.fillStyle = css('--accent2'); g.fillRect(x0 - 1, 0, 2, cv.height); g.fillRect(x1 - 1, 0, 2, cv.height);
+      }
       g.fillStyle = css('--fg'); g.fillRect(pos / tl.total * cv.width - 1, 0, 2 * (window.devicePixelRatio || 1), cv.height);
       $('#time').textContent = fmt(pos) + ' / ' + fmt(tl.total);
       $('#miniTime').textContent = fmt(pos) + ' / ' + fmt(tl.total);
@@ -375,7 +411,7 @@
   function buildControls() {
     const host = $('#controls'); host.innerHTML = '';
     SCHEMA.forEach(sec => {
-      const d = document.createElement('details'); d.className = 'card'; d.open = true;
+      const d = document.createElement('details'); d.className = 'card'; d.open = !sec.adv;
       d.innerHTML = '<summary>' + sec.g + '</summary>';
       sec.items.forEach(it => d.appendChild(ctlRow(it, () => P, it2 => {
         store.set(LS_LAST, P); $('#preset').value = '';
@@ -433,6 +469,7 @@
       const mono = new Float32Array(L.length);
       for (let i = 0; i < L.length; i++) mono[i] = (L[i] + R[i]) / 2;
       orig = ctx.createBuffer(1, mono.length, sr); orig.copyToChannel(mono, 0);
+      firstOrig = orig; hist = []; future = []; tempo = 1; srcVer++; sel = null; selPlay = null; updateEditUI();
       origLufs = DSP.lufs(mono, sr);
       origNormDb = Math.max(-30, Math.min(30, voiceTarget() - origLufs));
       pre = null; preKey = '';
@@ -476,6 +513,106 @@
     setBusy(false);
   }
 
+
+
+  // ---------- القص والتعديل ----------
+  function rawRange() {
+    if (!sel || !orig) return null;
+    const tl = timeline();
+    const toRaw = t => Math.max(0, Math.min(orig.length, Math.round((t - tl.vStart) * tempo * sr)));
+    return [toRaw(sel.a), toRaw(sel.b)];
+  }
+  function clampSel() {
+    if (!sel) return;
+    const tl = timeline(), lo = tl.vStart, hi = Math.min(tl.total, tl.vStart + tl.vLen);
+    sel.a = Math.max(lo, Math.min(hi, sel.a)); sel.b = Math.max(lo, Math.min(hi, sel.b));
+    if (sel.b - sel.a < 0.05) sel = null;
+  }
+  function editMsg(t) { $('#editMsg').textContent = t || ''; }
+  function updateEditUI() {
+    const has = !!sel;
+    $('#selBox').style.display = has ? '' : 'none';
+    $('#selHint').style.display = has ? 'none' : '';
+    if (has) $('#selText').innerHTML = `المحدد: من <bdi>${sel.a.toFixed(2)}</bdi> إلى <bdi>${sel.b.toFixed(2)}</bdi> ث (<bdi>${(sel.b - sel.a).toFixed(2)}</bdi> ث)`;
+    $('#undo').disabled = !hist.length; $('#redo').disabled = !future.length; $('#resetEdits').disabled = !hist.length;
+    $('#o_tempo').innerHTML = '<bdi>×' + tempo.toFixed(2) + '</bdi>' + (orig ? ' — المدة <bdi>' + (orig.duration / tempo).toFixed(1) + '</bdi> ث' : '');
+    $('#c_tempo').value = tempo;
+  }
+  function applySource(buf) {
+    const wasPlaying = playing; pause();
+    orig = buf; srcVer++;
+    const d = buf.getChannelData(0);
+    origLufs = DSP.lufs(d, sr);
+    origNormDb = Math.max(-30, Math.min(30, voiceTarget() - origLufs));
+    pre = null; preKey = ''; sel = null; selPlay = null;
+    offset = Math.min(offset, buf.duration / tempo);
+    $('#fname').textContent = $('#fname').textContent.replace(/ — [\d:]+$/, '') + ' — ' + fmt(buf.duration);
+    updateEditUI(); drawWave();
+    computePre().then(() => { if (wasPlaying) play(offset); });
+  }
+  function setSource(data, msg) {
+    const b = ensureCtx().createBuffer(1, data.length, sr); b.copyToChannel(data, 0);
+    hist.push(orig); if (hist.length > 30) hist.shift(); future = [];
+    applySource(b); editMsg(msg);
+  }
+  function edit(fn) {
+    if (!orig) return;
+    setBusy(true, 'جارٍ التعديل…');
+    setTimeout(() => { try { fn(orig.getChannelData(0)); } catch (e) { alert(e.message); } setBusy(false); }, 30);
+  }
+  function setTempo(t, msg) {
+    tempo = Math.max(0.8, Math.min(1.25, Math.round(t * 100) / 100));
+    updateEditUI(); editMsg(msg); schedulePre();
+  }
+  function initEditing() {
+    const cv = $('#wave'); let drag = null;
+    const tAt = e => { const r = cv.getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * timeline().total; };
+    cv.addEventListener('pointerdown', e => { if (orig) drag = { x0: e.clientX, t0: tAt(e), moved: false, id: e.pointerId }; });
+    cv.addEventListener('pointermove', e => {
+      if (!drag) return;
+      if (!drag.moved && Math.abs(e.clientX - drag.x0) > 8) { drag.moved = true; try { cv.setPointerCapture(drag.id); } catch (er) {} }
+      if (drag.moved) { const t = tAt(e); sel = { a: Math.min(drag.t0, t), b: Math.max(drag.t0, t) }; clampSel(); updateEditUI(); }
+    });
+    cv.addEventListener('pointerup', () => { if (drag && !drag.moved) { sel = null; selPlay = null; updateEditUI(); seek(drag.t0); } drag = null; });
+    cv.addEventListener('pointercancel', () => { drag = null; });
+    document.querySelectorAll('[data-n]').forEach(b => b.onclick = () => {
+      if (!sel) return; const [k, d] = b.dataset.n.split(','); sel[k] += parseFloat(d) * 0.05;
+      if (sel.a > sel.b) [sel.a, sel.b] = [sel.b, sel.a];
+      clampSel(); updateEditUI();
+    });
+    $('#selPlay').onclick = () => { if (!sel) return; ensureCtx(); selPlay = { a: sel.a, b: sel.b }; play(sel.a, true); };
+    $('#selClear').onclick = () => { sel = null; selPlay = null; updateEditUI(); };
+    $('#selDel').onclick = () => edit(d => { const r = rawRange(); if (!r || r[1] - r[0] < sr * 0.02) return;
+      setSource(DSP.cutRange(d, sr, r[0], r[1]), 'حذفت ' + ((r[1] - r[0]) / sr).toFixed(2) + ' ث'); });
+    $('#selKeep').onclick = () => edit(d => { const r = rawRange(); if (!r) return;
+      setSource(DSP.keepRange(d, sr, r[0], r[1]), 'احتفظت بالمقطع المحدد بس'); });
+    $('#trimSil').onclick = () => edit(d => {
+      const y = DSP.trimSilence(d, sr, 0.25), cut = (d.length - y.length) / sr;
+      if (cut < 0.05) return editMsg('ما في صمت زايد بالطرفين.');
+      setSource(y, 'قصّيت ' + cut.toFixed(2) + ' ث صمت من الطرفين');
+    });
+    $('#c_maxPause').oninput = e => { $('#o_maxPause').innerHTML = '<bdi>' + e.target.value + '</bdi> ث'; };
+    $('#shortPauses').onclick = () => edit(d => {
+      const m = parseFloat($('#c_maxPause').value), r = DSP.shortenPauses(d, sr, m);
+      if (!r.count || r.removed < 0.05) return editMsg('ما في سكتات أطول من ' + m + ' ث.');
+      setSource(r.y, 'قصّرت ' + r.count + ' سكتات ووفّرت ' + r.removed.toFixed(2) + ' ث');
+    });
+    $('#c_tempo').oninput = e => setTempo(parseFloat(e.target.value));
+    document.querySelectorAll('[data-fit]').forEach(b => b.onclick = () => {
+      if (!orig) return;
+      const T = parseFloat(b.dataset.fit) - (music && !video ? M.intro + M.outro : 0), L = orig.duration;
+      if (L <= T + 0.05) return setTempo(1, '✔ الإعلان أصلاً ' + (L + (music && !video ? M.intro + M.outro : 0)).toFixed(1) + ' ث، يعني أقصر من ' + b.dataset.fit + ' ث، فما في داعي تبطّئه.');
+      const want = L / T, t = Math.min(1.25, want);
+      setTempo(t, want > 1.25
+        ? '⚠ ما بيوصل لـ ' + b.dataset.fit + ' ث بدون ما يتشوّه الصوت (أقصى سرعة ×1.25). قصّر السكتات أو احذف كلام.'
+        : want > 1.10 ? '⚠ صار تقريباً ' + b.dataset.fit + ' ث، بس السرعة ×' + t.toFixed(2) + ' ممكن تبين مصطنعة. الأفضل تقصّر السكتات أولاً.'
+        : '✔ صار الإعلان تقريباً ' + b.dataset.fit + ' ث' + (music && !video ? ' مع المقدمة والخاتمة' : ''));
+    });
+    $('#undo').onclick = () => { if (!hist.length) return; future.push(orig); applySource(hist.pop()); editMsg('تراجعت'); };
+    $('#redo').onclick = () => { if (!future.length) return; hist.push(orig); applySource(future.pop()); editMsg(''); };
+    $('#resetEdits').onclick = () => { if (!hist.length || !confirm('ترجع للتسجيل الأصلي بدون أي قص؟')) return; hist.push(orig); future = []; applySource(firstOrig); editMsg('رجعت للأصلي (فيك تتراجع)'); };
+    updateEditUI();
+  }
 
   // ---------- التسجيل من المايك ----------
   let rec = null; // { stream, mr, chunks, t0, raf, an, srcNode, cancelled }
@@ -566,7 +703,7 @@
     let chs = stereo ? [L, R] : [L.map((v, i) => (v + R[i]) / 2)];
     const fix = parseFloat(target) - DSP.lufsCh(chs, sr);
     if (Math.abs(fix) > 0.1) { const g = Math.pow(10, fix / 20); chs = chs.map(c => c.map(v => v * g)); }
-    chs = DSP.limitCh(chs, sr, -1.5);
+    chs = DSP.limitCh(chs, sr, P.ceil);
     return chs;
   }
   function download(blob, name) {
@@ -675,14 +812,10 @@
         $('#mini').classList.toggle('show', show); document.body.classList.toggle('mini-on', show);
       }).observe($('#play'));
     }
-    $('#wave').onclick = e => {
-      if (!orig) return;
-      const rect = e.target.getBoundingClientRect();
-      seek((e.clientX - rect.left) / rect.width * timeline().total);
-    };
+    initEditing();
     $('#preset').onchange = e => {
       const v = e.target.value; if (!v) return;
-      const p = v.startsWith('p:') ? PRESETS[v.slice(2)] : store.get(LS_T, {})[v.slice(2)];
+      const p = v.startsWith('p:') ? Object.assign({}, ADV_DEF, PRESETS[v.slice(2)]) : store.get(LS_T, {})[v.slice(2)];
       if (p) applyAll(p);
       e.target.value = v;
     };

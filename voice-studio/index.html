@@ -42,6 +42,8 @@
   .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--line);background:var(--panel2);color:var(--fg);
        border-radius:10px;padding:10px 16px;font:inherit;font-weight:700;cursor:pointer;min-height:44px}
   .btn:hover{border-color:var(--accent)}
+  .btn:disabled{opacity:.4;cursor:default}
+  .nudge span{color:var(--muted);font-size:.9rem}
   .btn.primary{background:var(--accent);color:#1a1300;border-color:var(--accent)}
   .btn.ghost{background:transparent}
   label.btn input{display:none}
@@ -54,7 +56,7 @@
   body.loaded #drop .big{display:none}
   body.loaded #recOpt{display:none}
   .player canvas{width:100%;display:block;border-radius:10px;background:var(--panel2);direction:ltr}
-  #wave{height:110px;cursor:pointer}
+  #wave{height:110px;cursor:pointer;touch-action:pan-y;user-select:none;-webkit-user-select:none}
   #spec{height:70px;margin-top:8px}
   .meta{display:flex;justify-content:space-between;color:var(--muted);font-size:.85rem;margin:6px 2px}
   #time{direction:ltr;font-variant-numeric:tabular-nums}
@@ -137,7 +139,7 @@
       <div class="card player">
         <div id="vidWrap" style="display:none"><video id="vid" playsinline muted preload="auto"></video></div>
         <canvas id="wave"></canvas>
-        <div class="meta"><span>اضغط على الموجة للتنقّل</span><span id="time">0:00 / 0:00</span></div>
+        <div class="meta"><span>اضغط للتنقّل · اسحب للتحديد</span><span id="time">0:00 / 0:00</span></div>
         <div class="row">
           <button class="btn primary" id="play">▶ تشغيل</button>
           <button class="btn ghost" id="stop">⏹</button>
@@ -154,6 +156,46 @@
           <div class="meter"><div>الهدف (LUFS)</div><b id="mOut">—</b></div>
           <div class="meter"><div>تعديل المستوى</div><b id="mGain">—</b></div>
         </div>
+      </div>
+
+      <div class="card" id="editCard">
+        <summary style="list-style:none;cursor:default">✂️ القص والتعديل</summary>
+        <p class="tip" id="selHint" style="margin:6px 0 10px">👆 اسحب إصبعك على الموجة يمين ويسار لتحدد مقطع (غلطة، كحّة، نفَس عالي). الضغطة العادية بتنقلك لمكان بالصوت.</p>
+        <div id="selBox" style="display:none">
+          <div id="selText" style="margin:8px 0;font-weight:700"></div>
+          <div class="row nudge">
+            <span>البداية</span><button class="btn ghost sm" data-n="a,-1">◀</button><button class="btn ghost sm" data-n="a,1">▶</button>
+            <span style="margin-inline-start:10px">النهاية</span><button class="btn ghost sm" data-n="b,-1">◀</button><button class="btn ghost sm" data-n="b,1">▶</button>
+          </div>
+          <div class="row" style="margin-top:8px">
+            <button id="selPlay" class="btn">▶ اسمع المحدد</button>
+            <button id="selDel" class="btn rec">✂ احذف المحدد</button>
+            <button id="selKeep" class="btn">احتفظ بالمحدد بس</button>
+            <button id="selClear" class="btn ghost sm">✕ إلغاء التحديد</button>
+          </div>
+        </div>
+        <div class="row" style="margin-top:12px">
+          <button id="trimSil" class="btn grow">✂ قص الصمت من البداية والنهاية</button>
+        </div>
+        <div class="ctl">
+          <div class="ctl-h"><label for="c_maxPause">أطول سكتة مسموحة بين الجمل</label><output id="o_maxPause"><bdi>0.6</bdi> ث</output></div>
+          <input type="range" id="c_maxPause" min="0.2" max="1.5" step="0.05" value="0.6">
+          <button id="shortPauses" class="btn" style="width:100%">⏱ قصّر السكتات الطويلة</button>
+          <div class="tip">للإعلانات 0.4–0.7 ث بتعطي إيقاع سريع ومشوّق بدون ما ينقطع النفَس.</div>
+        </div>
+        <div class="ctl">
+          <div class="ctl-h"><label for="c_tempo">السرعة (بدون ما تتغير طبقة الصوت)</label><output id="o_tempo"></output></div>
+          <input type="range" id="c_tempo" min="0.8" max="1.25" step="0.01" value="1">
+          <div class="row" style="margin-top:6px"><span class="tip">اضبط الإعلان على مدة:</span>
+            <button class="btn ghost sm" data-fit="15">15 ث</button><button class="btn ghost sm" data-fit="30">30 ث</button><button class="btn ghost sm" data-fit="60">60 ث</button></div>
+          <div class="tip">خليك بين ×0.92 و ×1.10 ليضل الصوت طبيعي. للتسريع الأكبر قصّر السكتات أولاً.</div>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <button id="undo" class="btn ghost">↶ تراجع</button>
+          <button id="redo" class="btn ghost">↷ إعادة</button>
+          <button id="resetEdits" class="btn ghost">⟲ الأصلي</button>
+        </div>
+        <div id="editMsg" class="tip" style="color:var(--accent2);font-weight:700;margin-top:6px"></div>
       </div>
 
       <div class="card">
@@ -209,6 +251,8 @@
       <li><b>التسجيل أهم من المعالجة:</b> سجّل بغرفة فيها أثاث وستاير، أو جوّا الخزانة بين التياب. الفلاتر ما بتصلّح صدى قوي.</li>
       <li><b>المسافة:</b> 15–20 سم من المايك، ومائل شوي عن التم لتتجنب نفخة حرف الباء والهوا.</li>
       <li><b>ثانيتين صمت</b> ببداية التسجيل: الأداة بتتعلّم منهم شكل الضجة وبتشيلها بدقة أعلى.</li>
+      <li><b>القص أولاً:</b> احذف الغلطات والكحّة والأنفاس العالية، وقص الصمت من الطرفين، وقصّر السكتات الطويلة قبل ما تبلّش بالخامة.</li>
+      <li><b>السرعة:</b> إذا الإعلان أطول من المطلوب، قصّر السكتات أولاً، وبعدين سرّع لحد ×1.10 بس. أكثر من هيك بيبين مصطنع.</li>
       <li><b>الترتيب الصحيح:</b> نظّف أولاً (ضجة + قص الواطي) ← بعدين الخامة (EQ) ← بعدين الضغط ← وآخر شي الصدى.</li>
       <li><b>قارن دايماً</b> بزر «الأصلي / بعد المعالجة»: الأداة بتخلّي المستويين متساويين، فإذا الأصلي أحلى يعني بالغت.</li>
       <li><b>إزالة الضجة:</b> ابدأ من 40–60%. إذا صار الصوت “معدني” أو “تحت الماي” نزّلها.</li>
@@ -228,9 +272,9 @@
   <span id="miniTime">0:00</span>
 </div>
 <div id="status"></div>
-<script src="lame.min.js?v=20261129c"></script>
-<script src="ffmpeg/ffmpeg.js?v=20261129c"></script>
-<script src="dsp.js?v=20261129c"></script>
-<script src="app.js?v=20261129c"></script>
+<script src="lame.min.js?v=20261129d"></script>
+<script src="ffmpeg/ffmpeg.js?v=20261129d"></script>
+<script src="dsp.js?v=20261129d"></script>
+<script src="app.js?v=20261129d"></script>
 </body>
 </html>

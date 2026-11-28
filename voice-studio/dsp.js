@@ -158,9 +158,9 @@
   }
 
   // ---------- مزيل الصفير (De-esser ديناميكي) ----------
-  function deess(x, sr, amount) {
+  function deess(x, sr, amount, freq) {
     if (!amount || amount <= 0) return x;
-    const hi = biquad(x, biquadCoefs('highpass', 5000, sr, 0.707));
+    const hi = biquad(x, biquadCoefs('highpass', Math.min(freq || 5000, sr / 2 - 500), sr, 0.707));
     const a = Math.exp(-1 / (0.001 * sr)), r = Math.exp(-1 / (0.060 * sr));
     const sm = Math.exp(-1 / (0.003 * sr));
     const k = 0.45 - amount * 0.25;        // كلما زادت الكمية كان التدخل أبكر
@@ -227,6 +227,90 @@
     const out = new Float32Array(x.length);
     out.set(y.subarray(0, Math.min(y.length, x.length)));
     return out;
+  }
+
+
+  // ---------- أدوات القص والتحرير ----------
+  function timeStretch(x, sr, factor) { // factor = نسبة الطول الجديد (أقل من 1 = أسرع)
+    if (!factor || Math.abs(factor - 1) < 1e-3) return x;
+    return wsola(x, factor, sr).slice();
+  }
+  function fadeEdges(y, sr, ms) {
+    const n = Math.min(Math.round((ms || 5) / 1000 * sr), y.length >> 1);
+    for (let i = 0; i < n; i++) { const g = i / n; y[i] *= g; y[y.length - 1 - i] *= g; }
+    return y;
+  }
+  // يحذف [a,b) مع تداخل ناعم (equal-power) لمنع الطقة
+  function cutRange(x, sr, a, b) {
+    a = Math.max(0, Math.min(x.length, a | 0)); b = Math.max(a, Math.min(x.length, b | 0));
+    if (b <= a) return x;
+    if (a === 0) return fadeEdges(x.slice(b), sr, 5);
+    if (b >= x.length) return fadeEdges(x.slice(0, a), sr, 5);
+    const F = Math.min(Math.round(0.012 * sr), a, x.length - b);
+    const y = new Float32Array(a + (x.length - b) - F);
+    y.set(x.subarray(0, a - F), 0);
+    for (let i = 0; i < F; i++) {
+      const t = (i + 0.5) / F;
+      y[a - F + i] = x[a - F + i] * Math.cos(t * Math.PI / 2) + x[b + i] * Math.sin(t * Math.PI / 2);
+    }
+    y.set(x.subarray(b + F), a);
+    return y;
+  }
+  function keepRange(x, sr, a, b) {
+    a = Math.max(0, a | 0); b = Math.min(x.length, b | 0);
+    return fadeEdges(x.slice(a, Math.max(a + 1, b)), sr, 5);
+  }
+  // كشف الكلام: إطارات 20ms، كل إطار أعلى من (مستوى الكلام - relDb) يعتبر كلام
+  function speechFrames(x, sr, relDb) {
+    const fr = Math.round(0.02 * sr), nf = Math.ceil(x.length / fr), rms = new Float32Array(nf);
+    for (let f = 0; f < nf; f++) {
+      let e = 0; const s = f * fr, z = Math.min(x.length, s + fr);
+      for (let i = s; i < z; i++) e += x[i] * x[i];
+      rms[f] = Math.sqrt(e / Math.max(1, z - s));
+    }
+    const sorted = Array.from(rms).sort((p, q) => p - q);
+    const ref = sorted[Math.floor(sorted.length * 0.95)] || 0;
+    const floor = sorted[Math.floor(sorted.length * 0.10)] || 0;
+    // عتبة متكيفة: أعلى من أرضية الضجة بـ 8dB، وما بتنزل أكتر من relDb تحت الكلام
+    const thr = Math.max(ref * Math.pow(10, -(relDb || 30) / 20), floor * Math.pow(10, 8 / 20));
+    const sp = new Uint8Array(nf);
+    for (let f = 0; f < nf; f++) sp[f] = rms[f] > thr ? 1 : 0;
+    // تجاهل نبضات قصيرة جداً (طقطقة) أقل من 60ms
+    for (let f = 0; f < nf;) {
+      if (!sp[f]) { f++; continue; }
+      let e = f; while (e < nf && sp[e]) e++;
+      if (e - f < 3) for (let k = f; k < e; k++) sp[k] = 0;
+      f = e;
+    }
+    return { sp, fr };
+  }
+  function trimSilence(x, sr, padSec) {
+    const { sp, fr } = speechFrames(x, sr, 30);
+    let f0 = sp.indexOf(1), f1 = sp.lastIndexOf(1);
+    if (f0 < 0) return x;
+    const pad = Math.round((padSec == null ? 0.25 : padSec) * sr);
+    return keepRange(x, sr, Math.max(0, f0 * fr - pad), Math.min(x.length, (f1 + 1) * fr + pad));
+  }
+  // يقصّر كل سكتة أطول من maxSec إلى maxSec
+  function shortenPauses(x, sr, maxSec) {
+    const { sp, fr } = speechFrames(x, sr, 30);
+    const maxF = Math.max(1, Math.round(maxSec * sr / fr));
+    const first = sp.indexOf(1), last = sp.lastIndexOf(1);
+    if (first < 0) return { y: x, removed: 0 };
+    const runs = [];
+    for (let f = first; f <= last;) {
+      if (sp[f]) { f++; continue; }
+      let e = f; while (e <= last && !sp[e]) e++;
+      if (e - f > maxF) runs.push([f, e]);
+      f = e;
+    }
+    let y = x, removed = 0;
+    for (let r = runs.length - 1; r >= 0; r--) {
+      const [f, e] = runs[r], keep = maxF * fr;
+      const a = f * fr + (keep >> 1), b = e * fr - (keep >> 1);
+      if (b - a > fr) { removed += b - a; y = cutRange(y, sr, a, b); }
+    }
+    return { y, removed: removed / sr, count: runs.length };
   }
 
   // ---------- قياس الارتفاع LUFS (ITU-R BS.1770) — قناة أو أكثر ----------
@@ -348,6 +432,6 @@
   }
   function toInt16(x) { const y = new Int16Array(x.length); for (let i = 0; i < x.length; i++) { const s = Math.max(-1, Math.min(1, x[i])); y[i] = s < 0 ? s * 0x8000 : s * 0x7fff; } return y; }
 
-  const DSP = { denoise, gate, deess, pitchShift, lufs, lufsCh, peakDb, limit, limitCh, duckCurve, makeImpulse, encodeWav, toInt16, biquad, biquadCoefs };
+  const DSP = { denoise, gate, deess, pitchShift, timeStretch, cutRange, keepRange, trimSilence, shortenPauses, lufs, lufsCh, peakDb, limit, limitCh, duckCurve, makeImpulse, encodeWav, toInt16, biquad, biquadCoefs };
   if (typeof module !== 'undefined' && module.exports) module.exports = DSP; else root.DSP = DSP;
 })(typeof self !== 'undefined' ? self : this);
